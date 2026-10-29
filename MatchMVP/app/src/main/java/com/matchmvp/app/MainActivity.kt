@@ -42,7 +42,9 @@ class MainActivity : AppCompatActivity() {
 
     private val discoveredPeers = ConcurrentHashMap<String, NearbyPeer>()
     private val myLikes = ConcurrentHashMap<String, Boolean>()
-    private val notifiedMatches = HashSet<String>()
+    // uid собеседника -> какой контакт мы ему уже показали ("NONE", если контакта ещё не было)
+    private val notifiedMatches = ConcurrentHashMap<String, String>()
+    private var matchDialog: AlertDialog? = null
 
     private lateinit var bleManager: BleManager
     private lateinit var historyManager: HistoryManager
@@ -217,10 +219,17 @@ class MainActivity : AppCompatActivity() {
         discoveredPeers[peer.uid] = peer
 
         if (peer.likedTargetUid == myAnonymousId && myLikes[peer.uid] == true) {
-            if (!notifiedMatches.contains(peer.uid)) {
-                notifiedMatches.add(peer.uid)
+            val hasContact = peer.contactInfo != "NONE"
+            val previous = notifiedMatches[peer.uid]
+            // Показываем совпадение в первый раз, а также повторно,
+            // если контакт пришёл позже, чем само совпадение.
+            if (previous == null || (previous == "NONE" && hasContact)) {
+                notifiedMatches[peer.uid] = peer.contactInfo
                 triggerVibration()
-                historyManager.saveMatch(peer.nickname, if (peer.contactInfo != "NONE") formatContactForDisplay(peer.contactInfo) else "NONE")
+                historyManager.saveMatch(
+                    peer.nickname,
+                    if (hasContact) formatContactForDisplay(peer.contactInfo) else "NONE"
+                )
 
                 mainHandler.post {
                     showMatchDialog(peer.nickname, peer.contactInfo)
@@ -325,8 +334,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showMatchDialog(name: String, contact: String) {
+        // Закрываем предыдущий диалог совпадения, чтобы они не копились
+        matchDialog?.dismiss()
+
         if (contact == "NONE") {
-            AlertDialog.Builder(this)
+            matchDialog = AlertDialog.Builder(this)
                 .setTitle(R.string.match_dialog_title)
                 .setMessage(getString(R.string.match_dialog_message, name) + "\n\n" + getString(R.string.match_dialog_no_contact))
                 .setPositiveButton(R.string.ok_button, null)
@@ -340,7 +352,7 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.open_email_button)
         }
 
-        AlertDialog.Builder(this)
+        matchDialog = AlertDialog.Builder(this)
             .setTitle(R.string.match_dialog_title)
             .setMessage(getString(R.string.match_dialog_message, name) + "\n\n" + getString(R.string.match_dialog_contact, formatContactForDisplay(contact)))
             .setPositiveButton(actionLabel) { _, _ -> openContact(contact) }
